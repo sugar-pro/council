@@ -133,12 +133,39 @@ pub struct Session {
 
 impl Session {
     pub fn new(required: impl IntoIterator<Item = SectionId>) -> Self {
-        todo!()
+        Self {
+            required: required.into_iter().collect(),
+            ..Default::default()
+        }
     }
 
     /// يكتب قسمًا أو يعدّله ويعيد رقم نسخته. النص نفسه لا يرفع النسخة.
     pub fn edit_section(&mut self, id: SectionId, body: &str, by: Actor) -> u32 {
-        todo!()
+        if let Some(section) = self.sections.get(&id) {
+            if section.body == body {
+                return section.revision;
+            }
+        }
+        self.revision = self.revision.saturating_add(1);
+        self.approval = None;
+        for issue in self.issues.values_mut() {
+            if matches!(&issue.state, IssueState::Resolved { section, .. } if section == &id) {
+                issue.state = IssueState::Open;
+            }
+        }
+        let section = self.sections.entry(id.clone()).or_insert_with(|| Section {
+            id: id.clone(),
+            body: String::new(),
+            revision: 0,
+            authors: BTreeSet::new(),
+            reviewed_revision: None,
+        });
+        section.body = body.to_owned();
+        section.revision = section.revision.saturating_add(1);
+        if let Actor::Member(member) = by {
+            section.authors.insert(member);
+        }
+        section.revision
     }
 
     pub fn raise(
@@ -148,20 +175,85 @@ impl Session {
         severity: Severity,
         text: &str,
     ) -> Result<IssueId, RuleError> {
-        todo!()
+        if let Target::Section(section) = &target {
+            if !self.sections.contains_key(section) {
+                return Err(RuleError::UnknownSection);
+            }
+        }
+        let id = self
+            .issues
+            .keys()
+            .next_back()
+            .map_or(1, |max| max.saturating_add(1));
+        self.approval = None;
+        self.issues.insert(
+            id,
+            Issue {
+                id,
+                raised_by: by,
+                target,
+                severity,
+                text: text.to_owned(),
+                state: IssueState::Open,
+            },
+        );
+        Ok(id)
     }
 
     pub fn rule(&mut self, id: IssueId, r: Ruling) -> Result<(), RuleError> {
-        todo!()
+        let issue = self.issues.get(&id).ok_or(RuleError::UnknownIssue)?;
+        if issue.state != IssueState::Open {
+            return Err(RuleError::NotOpen);
+        }
+        let section = self
+            .sections
+            .get(&r.section)
+            .ok_or(RuleError::UnknownSection)?;
+        if let Target::Section(target) = &issue.target {
+            if target != &r.section {
+                return Err(RuleError::WrongSection);
+            }
+        }
+        // `OwnerOnly` يمنع الإغلاقَ (`Resolved`) لا الحكمَ بالإبقاء (`Upheld`).
+        if r.outcome == Outcome::Resolved && issue.raised_by == Actor::Owner && r.by != Actor::Owner
+        {
+            return Err(RuleError::OwnerOnly);
+        }
+        if let Actor::Member(member) = &r.by {
+            if section.authors.contains(member) {
+                return Err(RuleError::SelfRuling);
+            }
+        }
+        if r.revision != section.revision {
+            return Err(RuleError::StaleRevision);
+        }
+        if r.outcome == Outcome::Resolved {
+            if let Some(issue) = self.issues.get_mut(&id) {
+                issue.state = IssueState::Resolved {
+                    section: r.section.clone(),
+                    revision: r.revision,
+                };
+            }
+        }
+        Ok(())
     }
 
     pub fn owner_dismiss(&mut self, id: IssueId) -> Result<(), RuleError> {
-        todo!()
+        let issue = self.issues.get_mut(&id).ok_or(RuleError::UnknownIssue)?;
+        if issue.state != IssueState::Open {
+            return Err(RuleError::NotOpen);
+        }
+        issue.state = IssueState::DismissedByOwner;
+        Ok(())
     }
 
     /// ما يجب أن يظهر في الوثيقة كخلاف.
     pub fn disputes(&self) -> Vec<IssueId> {
-        todo!()
+        self.issues
+            .values()
+            .filter(|issue| !matches!(issue.state, IssueState::Resolved { .. }))
+            .map(|issue| issue.id)
+            .collect()
     }
 
     pub fn record_review(
