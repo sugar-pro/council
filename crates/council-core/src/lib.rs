@@ -1,9 +1,6 @@
 //! قواعد المجلس: لا شبكة، لا قاعدة بيانات، لا ساعة.
 //! التواقيع والأنواع العامة عقدٌ يملكه المراجع. نفّذ أجسام الدوال فقط.
 
-// مؤقت: احذف السطر التالي عند إتمام T02.
-#![allow(unused_variables, unused_imports, unused_mut, dead_code)]
-
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -262,15 +259,65 @@ impl Session {
         revision: u32,
         by: Actor,
     ) -> Result<(), RuleError> {
-        todo!()
+        let section_data = self
+            .sections
+            .get(section)
+            .ok_or(RuleError::UnknownSection)?;
+        if let Actor::Member(member) = &by {
+            if section_data.authors.contains(member) {
+                return Err(RuleError::SelfRuling);
+            }
+        }
+        if revision != section_data.revision {
+            return Err(RuleError::StaleRevision);
+        }
+        if let Some(section_data) = self.sections.get_mut(section) {
+            section_data.reviewed_revision = Some(revision);
+        }
+        Ok(())
     }
 
     pub fn readiness(&self) -> Readiness {
-        todo!()
+        let open_serious = self
+            .issues
+            .values()
+            .filter(|issue| issue.state == IssueState::Open && issue.severity != Severity::Minor)
+            .map(|issue| issue.id)
+            .collect();
+        let unreviewed = self
+            .sections
+            .values()
+            .filter(|section| section.reviewed_revision != Some(section.revision))
+            .map(|section| section.id.clone())
+            .collect();
+        let missing = self
+            .required
+            .iter()
+            .filter(|id| match self.sections.get(*id) {
+                Some(section) => section.body.trim().is_empty(),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        Readiness {
+            open_serious,
+            unreviewed,
+            missing,
+        }
     }
 
     /// قرار المالك وحده. `seen` رقم نسخة الوثيقة التي رآها.
     pub fn approve(&mut self, seen: u32) -> Result<Approval, RuleError> {
-        todo!()
+        if seen != self.revision {
+            return Err(RuleError::StaleRevision);
+        }
+        let readiness = self.readiness();
+        let approval = if readiness.is_ready() {
+            Approval::Clean
+        } else {
+            Approval::WithOpenIssues(readiness.open_serious)
+        };
+        self.approval = Some(approval.clone());
+        Ok(approval)
     }
 }
