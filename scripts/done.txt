@@ -2,3 +2,6 @@ council-core acceptance_t01
 council-core acceptance_t02
 council-llm acceptance_t03
 council-store acceptance_t04
+council-llm acceptance_t05
+council-app acceptance_t05
+council-store acceptance_t05

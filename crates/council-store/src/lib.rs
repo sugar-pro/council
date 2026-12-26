@@ -226,10 +226,12 @@ impl Store {
         }
         let response_text = serde_json::to_string(&rec.response)
             .map_err(|error| StoreError::Corrupt(error.to_string()))?;
+        let cost = i64::try_from(rec.cost.0)
+            .map_err(|_| StoreError::Corrupt("cost out of range".into()))?;
         tx.execute(
             "INSERT INTO calls (session_id, step, request_key, response, cost) \
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![id, step, rec.request_key, response_text, rec.cost.0 as i64],
+            rusqlite::params![id, step, rec.request_key, response_text, cost],
         )
         .map_err(db_error)?;
         tx.commit().map_err(db_error)?;
@@ -260,10 +262,12 @@ impl Store {
                 let cost: i64 = row
                     .get(2)
                     .map_err(|error| StoreError::Corrupt(error.to_string()))?;
+                let cost = u64::try_from(cost)
+                    .map_err(|_| StoreError::Corrupt("negative stored cost".into()))?;
                 Ok(Some(CallRecord {
                     request_key,
                     response,
-                    cost: MicroUsd(cost as u64),
+                    cost: MicroUsd(cost),
                 }))
             }
         }
@@ -282,7 +286,9 @@ impl Store {
             let cost: i64 = row
                 .get(0)
                 .map_err(|error| StoreError::Corrupt(error.to_string()))?;
-            total = total.saturating_add(cost as u64);
+            let cost = u64::try_from(cost)
+                .map_err(|_| StoreError::Corrupt("negative stored cost".into()))?;
+            total = total.saturating_add(cost);
         }
         Ok(MicroUsd(total))
     }
