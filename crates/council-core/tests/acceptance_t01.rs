@@ -35,7 +35,7 @@ fn author_cannot_rule_own_section() {
     let (mut s, i) = setup();
     let r = ruling(who("advisor"), "a", 1, Outcome::Resolved);
     assert_eq!(s.rule(i, r), Err(RuleError::SelfRuling));
-    assert_eq!(s.issues[&i].state, IssueState::Open);
+    assert_eq!(s.issues()[&i].state, IssueState::Open);
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn independent_ruler_resolves_current_revision_only() {
     s.rule(i, ruling(who("ruler"), "a", 2, Outcome::Resolved))
         .unwrap();
     assert_eq!(
-        s.issues[&i].state,
+        s.issues()[&i].state,
         IssueState::Resolved {
             section: sec("a"),
             revision: 2
@@ -68,7 +68,7 @@ fn upheld_keeps_issue_open() {
     let (mut s, i) = setup();
     s.rule(i, ruling(who("ruler"), "a", 1, Outcome::Upheld))
         .unwrap();
-    assert_eq!(s.issues[&i].state, IssueState::Open);
+    assert_eq!(s.issues()[&i].state, IssueState::Open);
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn editing_reopens_resolution() {
     s.rule(i, ruling(who("ruler"), "a", 1, Outcome::Resolved))
         .unwrap();
     s.edit_section(sec("a"), "v2", who("advisor"));
-    assert_eq!(s.issues[&i].state, IssueState::Open);
+    assert_eq!(s.issues()[&i].state, IssueState::Open);
 }
 
 #[test]
@@ -102,11 +102,11 @@ fn identical_text_is_not_a_new_revision() {
     let (mut s, i) = setup();
     s.rule(i, ruling(who("ruler"), "a", 1, Outcome::Resolved))
         .unwrap();
-    let doc = s.revision;
+    let doc = s.revision();
     assert_eq!(s.edit_section(sec("a"), "v1", who("other")), 1);
-    assert_eq!(s.revision, doc);
-    assert!(matches!(s.issues[&i].state, IssueState::Resolved { .. }));
-    assert!(!s.sections[&sec("a")]
+    assert_eq!(s.revision(), doc);
+    assert!(matches!(s.issues()[&i].state, IssueState::Resolved { .. }));
+    assert!(!s.sections()[&sec("a")]
         .authors
         .contains(&MemberId("other".into())));
 }
@@ -126,7 +126,7 @@ fn missing_item_is_resolved_by_pointing_at_a_section() {
     s.rule(i, ruling(who("ruler"), "b", 1, Outcome::Resolved))
         .unwrap();
     s.edit_section(sec("b"), "removed it", who("advisor"));
-    assert_eq!(s.issues[&i].state, IssueState::Open);
+    assert_eq!(s.issues()[&i].state, IssueState::Open);
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn owner_dismissal_survives_edits_and_stays_visible() {
     let (mut s, i) = setup();
     s.owner_dismiss(i).unwrap();
     s.edit_section(sec("a"), "v2", who("advisor"));
-    assert_eq!(s.issues[&i].state, IssueState::DismissedByOwner);
+    assert_eq!(s.issues()[&i].state, IssueState::DismissedByOwner);
     assert!(s.disputes().contains(&i));
     assert_eq!(s.owner_dismiss(i), Err(RuleError::NotOpen));
 }

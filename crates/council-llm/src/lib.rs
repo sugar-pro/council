@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -202,8 +203,8 @@ impl<P: Provider> Provider for Recorded<P> {
     async fn complete(&self, req: &Request) -> Result<Response, ProviderError> {
         let key = req.key();
         let path = self.dir.join(format!("{key}.json"));
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            match serde_json::from_str::<Response>(&text) {
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Response>(&text) {
                 Ok(response) => return Ok(response),
                 Err(error) => {
                     if self.mode == Mode::Replay {
@@ -212,7 +213,12 @@ impl<P: Provider> Provider for Recorded<P> {
                         )));
                     }
                 }
+            },
+            // ملف موجود لا يُقرأ: لا ندفع مرة أخرى بصمت.
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(ProviderError::Permanent(error.to_string()));
             }
+            Err(_) => {}
         }
         if self.mode == Mode::Replay {
             return Err(ProviderError::MissingRecording(key));
@@ -222,7 +228,13 @@ impl<P: Provider> Provider for Recorded<P> {
             .map_err(|error| ProviderError::Permanent(error.to_string()))?;
         let text = serde_json::to_string(&response)
             .map_err(|error| ProviderError::Permanent(error.to_string()))?;
-        let tmp_path = self.dir.join(format!("{key}.json.tmp"));
+        // اسم مؤقت فريد: طلبان متطابقان متزامنان لا يتشاركان ملفًا.
+        static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+        let tmp_path = self.dir.join(format!(
+            "{key}.{}.{}.tmp",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::write(&tmp_path, &text)
             .map_err(|error| ProviderError::Permanent(error.to_string()))?;
         if let Err(error) = std::fs::rename(&tmp_path, &path) {

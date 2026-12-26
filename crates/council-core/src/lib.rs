@@ -63,13 +63,13 @@ pub struct Section {
     pub reviewed_revision: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Resolved,
     Upheld,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ruling {
     pub by: Actor,
     pub section: SectionId,
@@ -118,17 +118,33 @@ pub enum Approval {
     WithOpenIssues(Vec<IssueId>),
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Session {
-    pub required: BTreeSet<SectionId>,
-    pub sections: BTreeMap<SectionId, Section>,
-    pub issues: BTreeMap<IssueId, Issue>,
-    /// تزيد عند كل تغيير في أي قسم.
-    pub revision: u32,
-    pub approval: Option<Approval>,
+    required: BTreeSet<SectionId>,
+    sections: BTreeMap<SectionId, Section>,
+    issues: BTreeMap<IssueId, Issue>,
+    /// تزيد عند كل تغيير يراه المالك: نص، أو اعتراض جديد، أو تغير حالة اعتراض.
+    revision: u32,
+    approval: Option<Approval>,
 }
 
 impl Session {
+    pub fn required(&self) -> &BTreeSet<SectionId> {
+        &self.required
+    }
+    pub fn sections(&self) -> &BTreeMap<SectionId, Section> {
+        &self.sections
+    }
+    pub fn issues(&self) -> &BTreeMap<IssueId, Issue> {
+        &self.issues
+    }
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
+    pub fn approval(&self) -> Option<&Approval> {
+        self.approval.as_ref()
+    }
+
     pub fn new(required: impl IntoIterator<Item = SectionId>) -> Self {
         Self {
             required: required.into_iter().collect(),
@@ -183,6 +199,7 @@ impl Session {
             .next_back()
             .map_or(1, |max| max.saturating_add(1));
         self.approval = None;
+        self.revision = self.revision.saturating_add(1);
         self.issues.insert(
             id,
             Issue {
@@ -230,6 +247,7 @@ impl Session {
                     section: r.section.clone(),
                     revision: r.revision,
                 };
+                self.revision = self.revision.saturating_add(1);
             }
         }
         Ok(())
@@ -241,6 +259,7 @@ impl Session {
             return Err(RuleError::NotOpen);
         }
         issue.state = IssueState::DismissedByOwner;
+        self.revision = self.revision.saturating_add(1);
         Ok(())
     }
 

@@ -161,3 +161,34 @@ async fn retries_transient_only() {
     assert!(with_retry(&denied, &req("q"), 3, ms).await.is_err());
     assert_eq!(denied.calls(), 1);
 }
+
+#[derive(Clone)]
+struct SlowBig;
+#[async_trait]
+impl Provider for SlowBig {
+    async fn complete(&self, _: &Request) -> Result<Response, ProviderError> {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        Ok(Response {
+            text: "x".repeat(200_000),
+            tokens_in: 1,
+            tokens_out: 1,
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn concurrent_identical_requests_never_lose_a_paid_answer() {
+    for i in 0..80 {
+        let dir = tempfile::tempdir().unwrap();
+        let rec = Arc::new(Recorded::new(SlowBig, dir.path().into(), Mode::Record));
+        let tasks: Vec<_> = (0..4)
+            .map(|_| {
+                let (rec, q) = (rec.clone(), req(&i.to_string()));
+                tokio::spawn(async move { rec.complete(&q).await })
+            })
+            .collect();
+        for t in tasks {
+            assert_eq!(t.await.unwrap().unwrap().text.len(), 200_000);
+        }
+    }
+}

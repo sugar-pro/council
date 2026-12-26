@@ -55,20 +55,64 @@ fn only_serious_issues_block() {
 #[test]
 fn approval_is_explicit_current_and_honest() {
     let mut s = reviewed();
-    assert_eq!(s.approval, None);
-    assert_eq!(s.approve(s.revision + 1), Err(RuleError::StaleRevision));
-    assert_eq!(s.approve(s.revision), Ok(Approval::Clean));
+    assert_eq!(s.approval(), None);
+    assert_eq!(s.approve(s.revision() + 1), Err(RuleError::StaleRevision));
+    assert_eq!(s.approve(s.revision()), Ok(Approval::Clean));
     let i = s
         .raise(Actor::Owner, Target::Document, Severity::Major, "wait")
         .unwrap();
-    assert_eq!(s.approval, None, "a new issue cancels approval");
-    assert_eq!(s.approve(s.revision), Ok(Approval::WithOpenIssues(vec![i])));
+    assert_eq!(s.approval(), None, "a new issue cancels approval");
+    assert_eq!(
+        s.approve(s.revision()),
+        Ok(Approval::WithOpenIssues(vec![i]))
+    );
     s.edit_section(sec("a"), "changed", who("advisor"));
-    assert_eq!(s.approval, None, "an edit cancels approval");
+    assert_eq!(s.approval(), None, "an edit cancels approval");
 }
 
 #[test]
 fn incomplete_document_is_never_clean() {
     let mut s = Session::new([sec("a")]);
     assert_eq!(s.approve(0), Ok(Approval::WithOpenIssues(vec![])));
+}
+
+#[test]
+fn approval_of_a_view_older_than_any_issue_change_is_refused() {
+    let mut s = reviewed();
+    let seen = s.revision();
+    let i = s
+        .raise(who("critic"), Target::Document, Severity::Fatal, "new")
+        .unwrap();
+    assert_eq!(s.approve(seen), Err(RuleError::StaleRevision));
+
+    let seen = s.revision();
+    let ruling = Ruling {
+        by: who("ruler"),
+        section: sec("a"),
+        revision: 1,
+        outcome: Outcome::Upheld,
+    };
+    s.rule(i, ruling.clone()).unwrap();
+    assert_eq!(
+        s.revision(),
+        seen,
+        "upholding changes nothing the owner sees"
+    );
+    s.rule(
+        i,
+        Ruling {
+            outcome: Outcome::Resolved,
+            ..ruling
+        },
+    )
+    .unwrap();
+    assert_eq!(s.approve(seen), Err(RuleError::StaleRevision));
+
+    let j = s
+        .raise(who("critic"), Target::Document, Severity::Major, "two")
+        .unwrap();
+    let seen = s.revision();
+    s.owner_dismiss(j).unwrap();
+    assert_eq!(s.approve(seen), Err(RuleError::StaleRevision));
+    assert_eq!(s.approve(s.revision()), Ok(Approval::Clean));
 }
