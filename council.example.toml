@@ -1,0 +1,33 @@
+# انسخه إلى council.toml (لا يُرفع إلى Git). المفاتيح في متغيرات البيئة لا هنا.
+# الأسماء والأسعار أمثلة للشكل فقط: ضع قيم مزوّدك.
+
+[session]
+depth = "balanced"        # quick | balanced
+max_cost_usd = "2.00"
+
+[members.advisor]
+role = "advisor"
+base_url = "https://openrouter.ai/api/v1"
+model = "vendor/model-a"
+api_key_env = "COUNCIL_API_KEY"
+input_usd_per_mtok = "3"
+output_usd_per_mtok = "15"
+max_output_tokens = 4000
+
+[members.critic]
+role = "critic"
+base_url = "https://openrouter.ai/api/v1"
+model = "vendor/model-b"
+api_key_env = "COUNCIL_API_KEY"
+input_usd_per_mtok = "3"
+output_usd_per_mtok = "15"
+max_output_tokens = 4000
+
+[members.ruler]
+role = "ruler"
+base_url = "https://openrouter.ai/api/v1"
+model = "vendor/model-c"
+api_key_env = "COUNCIL_API_KEY"
+input_usd_per_mtok = "3"
+output_usd_per_mtok = "15"
+max_output_tokens = 2000
