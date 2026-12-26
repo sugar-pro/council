@@ -7,7 +7,7 @@
 | **T01** | دوال الإغلاق في council-core: `new`, `edit_section`, `raise`, `rule`, `owner_dismiss`, `disputes` | `council-core acceptance_t01` |
 | **T02** | `record_review`, `readiness`, `approve`، ثم احذف `#![allow]` من core | `council-core acceptance_t02` |
 | **T03** | council-llm كاملًا، ثم احذف `#![allow]` منه | `council-llm acceptance_t03` |
-| T04 | council-store: سجل أحداث SQLite (إضافة فقط) وإعادة بناء `Session` منه | يسلّم المراجع الاختبارات قبل البدء |
+| **T04** | council-store: أجسام دوال `Store`، ثم احذف `#![allow]` منه | `council-store acceptance_t04` |
 | T05 | عميل متوافق مع OpenAI، وملف `council.toml` (النموذج والسعر والمنظور لكل عضو) | كذلك |
 | T06 | محرك جولة الاستشارة بأعضاء وهميين | كذلك |
 | T07 | سطر أوامر وصفحة محلية عربية (RTL): محادثة، وثيقة، اعتراضات بأزرار | كذلك |
@@ -18,3 +18,10 @@
 - `rule`: تحقق من كل الأخطاء قبل تغيير أي حالة.
 - `edit_section`: النص المطابق لا يغيّر شيئًا، ولا يضيف مؤلفًا.
 - `Recorded`: لا تسجّل الأخطاء، واكتب الملف بطريقة لا تترك نصف ملف.
+
+## ملاحظات على T04
+- ابدأ بتطبيق حزمة المراجع (التزامها جاهز)، ولا تعدّل ما فيها من ملفات محمية.
+- أعد بناء الجلسة بدوال core وحدها. لا تكرر أي قاعدة داخل store.
+- `append`: معاملة `IMMEDIATE` تقرأ وتتحقق وتُدرج معًا، مع `busy_timeout`.
+- الجداول: `sessions` و`events` و`calls`، وtriggers تمنع UPDATE وDELETE عليها.
+- لا `unwrap` على ما يُقرأ من القاعدة؛ البيانات الفاسدة `Corrupt`.
