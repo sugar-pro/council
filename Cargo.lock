@@ -108,9 +108,15 @@ dependencies = [
 name = "council-app"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "council-core",
  "council-llm",
+ "council-store",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror",
+ "tokio",
  "toml",
 ]
 

@@ -1,5 +1,8 @@
 //! إعداد المجلس من `council.toml`. التواقيع العامة عقدٌ يملكه المراجع.
 
+mod engine;
+pub use engine::{Engine, EngineError, RoundReport};
+
 use council_llm::{MicroUsd, Price};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

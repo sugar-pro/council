@@ -36,6 +36,10 @@ pub enum Event {
     Approved {
         seen: u32,
     },
+    /// كلام المالك: سؤاله ثم تعقيباته. لا يغيّر الجلسة.
+    Said {
+        text: String,
+    },
 }
 
 /// استدعاء نموذج دُفع ثمنه. `step` معرّف الخطوة داخل الجلسة، وليس تجزئة الطلب.
@@ -185,6 +189,24 @@ impl Store {
             })?;
         }
         Ok(session)
+    }
+
+    /// يُدرج أحداث الخطوة كلها أو لا شيء، مرة واحدة: `Ok(false)` إن ثُبّتت من قبل.
+    /// قائمة فارغة تُثبّت الخطوة. الجدول `steps` إضافة فقط كغيره.
+    /// و`open` يضبط `PRAGMA user_version = 1` ويرفض ما هو أحدث.
+    pub fn commit_step(
+        &mut self,
+        id: &str,
+        step: &str,
+        events: &[Event],
+    ) -> Result<bool, StoreError> {
+        let _ = (id, step, events);
+        todo!()
+    }
+
+    pub fn step_done(&self, id: &str, step: &str) -> Result<bool, StoreError> {
+        let _ = (id, step);
+        todo!()
     }
 
     /// بترتيب الإضافة.
@@ -355,5 +377,6 @@ fn apply_event(session: &mut Session, event: &Event) -> Result<(), RuleError> {
             by,
         } => session.record_review(section, *revision, by.clone()),
         Event::Approved { seen } => session.approve(*seen).map(|_| ()),
+        Event::Said { .. } => Ok(()),
     }
 }
