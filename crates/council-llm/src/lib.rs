@@ -1,6 +1,9 @@
 //! طبقة النماذج: المال، الميزانية، التسجيل والإعادة، إعادة المحاولة.
 //! التواقيع العامة عقدٌ يملكه المراجع.
 
+mod http;
+pub use http::OpenAiCompatible;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
