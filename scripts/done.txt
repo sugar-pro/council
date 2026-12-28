@@ -5,3 +5,6 @@ council-store acceptance_t04
 council-llm acceptance_t05
 council-app acceptance_t05
 council-store acceptance_t05
+council-app acceptance_t06
+council-store acceptance_t06
+council-llm acceptance_t06

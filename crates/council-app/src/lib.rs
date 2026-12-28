@@ -227,8 +227,8 @@ fn required_str<'a>(
 fn valid_env_name(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
-        Some(first) if first == '_' || first.is_ascii_alphabetic() => {}
+        Some(first) if first == '_' || first.is_ascii_uppercase() => {}
         _ => return false,
     }
-    chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+    chars.all(|ch| ch == '_' || ch.is_ascii_uppercase() || ch.is_ascii_digit())
 }
