@@ -155,6 +155,11 @@ impl Engine {
             return finished_report(store, session_id, round);
         }
         let latest = latest.to_string();
+        let first = saids[0].to_string();
+        let mut owner_block = format!("Owner's first question:\n{first}\n");
+        if saids.len() > 1 {
+            owner_block.push_str(&format!("Owner's latest follow-up:\n{latest}\n"));
+        }
         let mut failures: Vec<String> = Vec::new();
         let mut questions: Vec<String> = Vec::new();
         let mut budget_exhausted = false;
@@ -163,7 +168,7 @@ impl Engine {
         let mut advise_ok = false;
         {
             let session = store.load(session_id)?;
-            let req = advice_request(&session, &self.advisor, &latest);
+            let req = advice_request(&session, &self.advisor, &owner_block);
             let valid = |text: &str| parse_advice(text, &session).map(|_| ());
             match self
                 .step_response(store, session_id, &self.advisor, &advise_step, &req, valid)
@@ -194,7 +199,7 @@ impl Engine {
         let critique_step = format!("r{round}.critique");
         if advise_ok && !budget_exhausted {
             let session = store.load(session_id)?;
-            let req = critique_request(&session, &self.critic);
+            let req = critique_request(&session, &self.critic, &owner_block);
             let valid = |text: &str| parse_critique(text, &session).map(|_| ());
             match self
                 .step_response(store, session_id, &self.critic, &critique_step, &req, valid)
@@ -218,13 +223,15 @@ impl Engine {
                                 text: issue.text.clone(),
                             });
                         }
-                        for section in session.sections().values() {
-                            if !objected.contains(&section.id) {
-                                step_events.push(Event::Reviewed {
-                                    section: section.id.clone(),
-                                    revision: section.revision,
-                                    by: by.clone(),
-                                });
+                        if self.config.depth == Depth::Quick {
+                            for section in session.sections().values() {
+                                if !objected.contains(&section.id) {
+                                    step_events.push(Event::Reviewed {
+                                        section: section.id.clone(),
+                                        revision: section.revision,
+                                        by: by.clone(),
+                                    });
+                                }
                             }
                         }
                         commit_filtered(store, session_id, &critique_step, step_events)?;
@@ -241,7 +248,7 @@ impl Engine {
                 .values()
                 .any(|issue| issue.state == IssueState::Open && issue.severity != Severity::Minor);
             if serious_open {
-                let req = advice_request(&session, &self.advisor, &latest);
+                let req = advice_request(&session, &self.advisor, &owner_block);
                 let valid = |text: &str| parse_advice(text, &session).map(|_| ());
                 match self
                     .step_response(store, session_id, &self.advisor, &revise_step, &req, valid)
@@ -281,7 +288,8 @@ impl Engine {
                     .any(|issue| issue.state == IssueState::Open);
                 let any_unreviewed = !session.readiness().unreviewed.is_empty();
                 if any_open || any_unreviewed {
-                    let req = rule_request(store, session_id, &session, ruler, round)?;
+                    let req =
+                        rule_request(store, session_id, &session, ruler, round, &owner_block)?;
                     let valid = |text: &str| parse_ruling(text).map(|_| ());
                     match self
                         .step_response(store, session_id, ruler, &rule_step, &req, valid)
@@ -537,7 +545,7 @@ fn system_prompt(member: &Member, role_line: &str) -> String {
     prompt
 }
 
-fn advice_request(session: &Session, member: &Member, latest: &str) -> Request {
+fn advice_request(session: &Session, member: &Member, owner_block: &str) -> Request {
     let required: Vec<&str> = session.required().iter().map(|id| id.0.as_str()).collect();
     Request {
         model: member.model.clone(),
@@ -546,7 +554,7 @@ fn advice_request(session: &Session, member: &Member, latest: &str) -> Request {
             "You advise the owner and write or revise the document.",
         ),
         user: format!(
-            "Owner's latest message:\n{latest}\n{}\n{}\nReply with JSON only with keys: sections (object from section id to body), replies (list of issue and text), questions (list of strings). Use only these sections: {}. Each section at most 8000 characters; at most 3 questions.",
+            "{owner_block}{}\n{}\nReply with JSON only with keys: sections (object from section id to body), replies (list of issue and text), questions (list of strings). Use only these sections: {}. Each section at most 8000 characters; at most 3 questions.",
             document_block(session),
             open_issues_block(session),
             required.join(", "),
@@ -555,12 +563,12 @@ fn advice_request(session: &Session, member: &Member, latest: &str) -> Request {
     }
 }
 
-fn critique_request(session: &Session, member: &Member) -> Request {
+fn critique_request(session: &Session, member: &Member, owner_block: &str) -> Request {
     Request {
         model: member.model.clone(),
         system: system_prompt(member, "You criticise the document and raise issues."),
         user: format!(
-            "Document:\n{}\n{}\nReply with JSON only with key: issues (list of section, severity fatal|major|minor, and text; section may be null). At most 10 issues.",
+            "{owner_block}Document:\n{}\n{}\nReply with JSON only with key: issues (list of section, severity fatal|major|minor, and text; section may be null). At most 10 issues.",
             document_block(session),
             open_issues_block(session),
         ),
@@ -574,6 +582,7 @@ fn rule_request(
     session: &Session,
     ruler: &Member,
     round: u32,
+    owner_block: &str,
 ) -> Result<Request, EngineError> {
     let mut recorded = String::new();
     for step in [
@@ -583,7 +592,7 @@ fn rule_request(
         format!("r{round}.revise.retry"),
     ] {
         if let Some(record) = store.call(session_id, &step)? {
-            recorded.push_str(&record.response.text);
+            recorded.push_str(&wrap(&record.response.text));
             recorded.push('\n');
         }
     }
@@ -591,7 +600,7 @@ fn rule_request(
         model: ruler.model.clone(),
         system: system_prompt(ruler, "You rule on open issues and review sections."),
         user: format!(
-            "Document:\n{}\n{}\nRecorded member responses this round:\n{recorded}\nReply with JSON only with keys: rulings (list of issue, section, outcome resolved|upheld) and reviewed (list of section ids).",
+            "{owner_block}Document:\n{}\n{}\nRecorded member responses this round:\n{recorded}\nReply with JSON only with keys: rulings (list of issue, section, outcome resolved|upheld) and reviewed (list of section ids).",
             document_block(session),
             open_issues_block(session),
         ),
@@ -638,7 +647,6 @@ fn wrap(text: &str) -> String {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AdviceWire {
-    #[serde(default)]
     sections: BTreeMap<String, String>,
     #[serde(default)]
     replies: Vec<ReplyWire>,
@@ -663,7 +671,6 @@ struct ParsedIssue {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CritiqueWire {
-    #[serde(default)]
     issues: Vec<IssueWire>,
 }
 
@@ -690,9 +697,7 @@ struct ParsedRuling {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RulerWire {
-    #[serde(default)]
     rulings: Vec<RulingWire>,
-    #[serde(default)]
     reviewed: Vec<String>,
 }
 
@@ -746,7 +751,7 @@ fn parse_critique(text: &str, session: &Session) -> Result<Vec<ParsedIssue>, ()>
             _ => return Err(()),
         };
         let target = match &issue.section {
-            Some(id) if session.required().contains(&SectionId(id.clone())) => {
+            Some(id) if session.sections().contains_key(&SectionId(id.clone())) => {
                 Target::Section(SectionId(id.clone()))
             }
             _ => Target::Document,
