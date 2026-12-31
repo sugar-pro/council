@@ -284,7 +284,18 @@ impl Store {
 
     /// معرّفات الجلسات بترتيب إنشائها.
     pub fn sessions(&self) -> Result<Vec<String>, StoreError> {
-        todo!()
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM sessions ORDER BY rowid")
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(db_error)?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row.map_err(db_error)?);
+        }
+        Ok(ids)
     }
 
     /// بترتيب الإضافة.

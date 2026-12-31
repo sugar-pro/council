@@ -166,6 +166,7 @@ impl Engine {
         let mut failures: Vec<String> = Vec::new();
         let mut questions: Vec<String> = Vec::new();
         let mut budget_exhausted = false;
+        let mut provider_failed = false;
 
         let advise_step = format!("r{round}.advise");
         let mut advise_ok = false;
@@ -178,7 +179,11 @@ impl Engine {
                 .await?
             {
                 StepEnd::Budget => budget_exhausted = true,
-                StepEnd::Failed => failures.push(self.advisor.id.clone()),
+                StepEnd::ProviderFailed => {
+                    failures.push(self.advisor.id.clone());
+                    provider_failed = true;
+                }
+                StepEnd::InvalidFailed => failures.push(self.advisor.id.clone()),
                 StepEnd::Answered(text) => {
                     if let Ok(reply) = parse_advice(&text, &session) {
                         questions = reply.questions;
@@ -209,7 +214,11 @@ impl Engine {
                 .await?
             {
                 StepEnd::Budget => budget_exhausted = true,
-                StepEnd::Failed => failures.push(self.critic.id.clone()),
+                StepEnd::ProviderFailed => {
+                    failures.push(self.critic.id.clone());
+                    provider_failed = true;
+                }
+                StepEnd::InvalidFailed => failures.push(self.critic.id.clone()),
                 StepEnd::Answered(text) => {
                     if let Ok(issues) = parse_critique(&text, &session) {
                         let by = Actor::Member(MemberId(self.critic.id.clone()));
@@ -258,7 +267,11 @@ impl Engine {
                     .await?
                 {
                     StepEnd::Budget => budget_exhausted = true,
-                    StepEnd::Failed => failures.push(self.advisor.id.clone()),
+                    StepEnd::ProviderFailed => {
+                        failures.push(self.advisor.id.clone());
+                        provider_failed = true;
+                    }
+                    StepEnd::InvalidFailed => failures.push(self.advisor.id.clone()),
                     StepEnd::Answered(text) => {
                         if let Ok(reply) = parse_advice(&text, &session) {
                             if questions.is_empty() {
@@ -282,7 +295,7 @@ impl Engine {
         }
 
         let rule_step = format!("r{round}.rule");
-        if !budget_exhausted && self.config.depth == Depth::Balanced {
+        if !budget_exhausted && !provider_failed && self.config.depth == Depth::Balanced {
             if let Some(ruler) = &self.ruler {
                 let session = store.load(session_id)?;
                 let any_open = session
@@ -299,7 +312,9 @@ impl Engine {
                         .await?
                     {
                         StepEnd::Budget => budget_exhausted = true,
-                        StepEnd::Failed => failures.push(ruler.id.clone()),
+                        StepEnd::ProviderFailed | StepEnd::InvalidFailed => {
+                            failures.push(ruler.id.clone())
+                        }
                         StepEnd::Answered(text) => {
                             if let Ok(reply) = parse_ruling(&text) {
                                 commit_rulings(store, session_id, &rule_step, ruler, &reply)?;
@@ -339,7 +354,7 @@ impl Engine {
     {
         match self.pay(store, session_id, member, step, req).await? {
             Pay::Budget => Ok(StepEnd::Budget),
-            Pay::Failed => Ok(StepEnd::Failed),
+            Pay::Failed => Ok(StepEnd::ProviderFailed),
             Pay::Recorded(text) => {
                 if valid(&text).is_ok() {
                     return Ok(StepEnd::Answered(text));
@@ -350,12 +365,12 @@ impl Engine {
                     .await?
                 {
                     Pay::Budget => Ok(StepEnd::Budget),
-                    Pay::Failed => Ok(StepEnd::Failed),
+                    Pay::Failed => Ok(StepEnd::ProviderFailed),
                     Pay::Recorded(text) => {
                         if valid(&text).is_ok() {
                             Ok(StepEnd::Answered(text))
                         } else {
-                            Ok(StepEnd::Failed)
+                            Ok(StepEnd::InvalidFailed)
                         }
                     }
                 }
@@ -404,7 +419,10 @@ impl Engine {
 
 enum StepEnd {
     Answered(String),
-    Failed,
+    /// تعذّر المزوّد ولا رد محفوظ للخطوة: الجولة تُكمل لاحقًا بترتيبها (R27).
+    ProviderFailed,
+    /// JSON فاسد مرتين: نهائي لهذه الجولة، والحَكَم يتابع.
+    InvalidFailed,
     Budget,
 }
 

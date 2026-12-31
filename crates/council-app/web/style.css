@@ -1,0 +1,93 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1rem;
+  font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+  line-height: 1.8;
+  color: #1c2430;
+  background: #f4f6f8;
+}
+
+h1 { font-size: 1.6rem; margin: 0.2rem 0 0.8rem; }
+h2 { font-size: 1.25rem; margin-top: 0; }
+h3 { font-size: 1.05rem; margin-bottom: 0.4rem; }
+
+.card {
+  background: #fff;
+  border: 1px solid #d9e0e7;
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+label { display: block; font-weight: 600; margin-top: 0.6rem; }
+
+select,
+textarea {
+  width: 100%;
+  font: inherit;
+  padding: 0.5rem;
+  margin: 0.3rem 0 0.6rem;
+  border: 1px solid #b8c4d1;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.55rem 1.1rem;
+  margin: 0.3rem 0.2rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: #20639b;
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled { background: #9db3c6; cursor: default; }
+
+ul { padding-right: 1.2rem; margin: 0.3rem 0; }
+
+.hint, .muted { color: #5b6b7c; font-size: 0.9rem; }
+.warn { color: #9c2b1f; }
+.status { min-height: 1.6em; color: #9c2b1f; font-weight: 600; }
+
+.running {
+  background: #e8f1f8;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  font-weight: 700;
+  margin-bottom: 0.8rem;
+}
+
+.section-card, .issue-card {
+  border: 1px solid #dfe6ee;
+  border-radius: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.7rem;
+  background: #fdfefe;
+}
+
+.section-card h4 { margin: 0 0 0.3rem; display: inline-block; }
+.section-card p, .issue-card p { margin: 0.3rem 0; white-space: pre-wrap; }
+
+.badge {
+  display: inline-block;
+  background: #e3f2e6;
+  color: #1e6b34;
+  border-radius: 999px;
+  padding: 0.05rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-right: 0.4rem;
+}
+
+.issue-meta { color: #5b6b7c; font-size: 0.9rem; margin-bottom: 0.2rem; }
+.issue-card[data-state="resolved"], .issue-card[data-state="dismissed"] { opacity: 0.65; }
+
+.actions { margin-top: 1rem; }
+
+[hidden] { display: none !important; }
