@@ -43,10 +43,13 @@ impl OpenAiCompatible {
                 return Err(invalid("base url must use https or http on this machine"));
             }
         }
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .timeout(timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
+        if local {
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .build()
             .map_err(|_| invalid("failed to build http client"))?;
         Ok(Self {

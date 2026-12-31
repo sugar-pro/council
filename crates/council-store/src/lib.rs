@@ -36,6 +36,10 @@ pub enum Event {
     Approved {
         seen: u32,
     },
+    /// كلام المالك: سؤاله ثم تعقيباته. لا يغيّر الجلسة.
+    Said {
+        text: String,
+    },
 }
 
 /// استدعاء نموذج دُفع ثمنه. `step` معرّف الخطوة داخل الجلسة، وليس تجزئة الطلب.
@@ -108,6 +112,19 @@ CREATE TRIGGER IF NOT EXISTS sessions_no_delete
 BEFORE DELETE ON sessions BEGIN
     SELECT RAISE(ABORT, 'sessions are append-only');
 END;
+CREATE TABLE IF NOT EXISTS steps (
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    step TEXT NOT NULL,
+    PRIMARY KEY (session_id, step)
+);
+CREATE TRIGGER IF NOT EXISTS steps_no_update
+BEFORE UPDATE ON steps BEGIN
+    SELECT RAISE(ABORT, 'steps are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS steps_no_delete
+BEFORE DELETE ON steps BEGIN
+    SELECT RAISE(ABORT, 'steps are append-only');
+END;
 "#;
 
 impl Store {
@@ -118,11 +135,23 @@ impl Store {
             .map_err(db_error)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(db_error)?;
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(db_error)?;
+        if version > 1 {
+            return Err(StoreError::Corrupt(
+                "database version is newer than supported".into(),
+            ));
+        }
         {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(db_error)?;
             tx.execute_batch(SCHEMA).map_err(db_error)?;
+            if version < 1 {
+                tx.execute_batch("PRAGMA user_version = 1;")
+                    .map_err(db_error)?;
+            }
             tx.commit().map_err(db_error)?;
         }
         Ok(Self { conn })
@@ -185,6 +214,72 @@ impl Store {
             })?;
         }
         Ok(session)
+    }
+
+    /// يُدرج أحداث الخطوة كلها أو لا شيء، مرة واحدة: `Ok(false)` إن ثُبّتت من قبل.
+    /// قائمة فارغة تُثبّت الخطوة. الجدول `steps` إضافة فقط كغيره.
+    /// و`open` يضبط `PRAGMA user_version = 1` ويرفض ما هو أحدث.
+    pub fn commit_step(
+        &mut self,
+        id: &str,
+        step: &str,
+        events: &[Event],
+    ) -> Result<bool, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        let required = required_for(&tx, id)?;
+        let already = {
+            let mut stmt = tx
+                .prepare("SELECT 1 FROM steps WHERE session_id = ?1 AND step = ?2")
+                .map_err(db_error)?;
+            let mut rows = stmt.query(rusqlite::params![id, step]).map_err(db_error)?;
+            rows.next().map_err(db_error)?.is_some()
+        };
+        if already {
+            return Ok(false);
+        }
+        let mut bodies = Vec::with_capacity(events.len());
+        for event in events {
+            bodies.push(
+                serde_json::to_string(event)
+                    .map_err(|error| StoreError::Corrupt(error.to_string()))?,
+            );
+        }
+        let mut session = Session::new(required);
+        for stored in events_for(&tx, id)? {
+            apply_event(&mut session, &stored).map_err(|error| {
+                StoreError::Corrupt(format!("stored event does not apply: {error}"))
+            })?;
+        }
+        for event in events {
+            apply_event(&mut session, event)?;
+        }
+        for body in &bodies {
+            tx.execute(
+                "INSERT INTO events (session_id, body) VALUES (?1, ?2)",
+                rusqlite::params![id, body],
+            )
+            .map_err(db_error)?;
+        }
+        tx.execute(
+            "INSERT INTO steps (session_id, step) VALUES (?1, ?2)",
+            rusqlite::params![id, step],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(true)
+    }
+
+    pub fn step_done(&self, id: &str, step: &str) -> Result<bool, StoreError> {
+        let _required = required_for(&self.conn, id)?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT 1 FROM steps WHERE session_id = ?1 AND step = ?2")
+            .map_err(db_error)?;
+        let mut rows = stmt.query(rusqlite::params![id, step]).map_err(db_error)?;
+        Ok(rows.next().map_err(db_error)?.is_some())
     }
 
     /// بترتيب الإضافة.
@@ -355,5 +450,6 @@ fn apply_event(session: &mut Session, event: &Event) -> Result<(), RuleError> {
             by,
         } => session.record_review(section, *revision, by.clone()),
         Event::Approved { seen } => session.approve(*seen).map(|_| ()),
+        Event::Said { .. } => Ok(()),
     }
 }
