@@ -282,6 +282,11 @@ impl Store {
         Ok(rows.next().map_err(db_error)?.is_some())
     }
 
+    /// معرّفات الجلسات بترتيب إنشائها.
+    pub fn sessions(&self) -> Result<Vec<String>, StoreError> {
+        todo!()
+    }
+
     /// بترتيب الإضافة.
     pub fn events(&self, id: &str) -> Result<Vec<Event>, StoreError> {
         let _required = required_for(&self.conn, id)?;
