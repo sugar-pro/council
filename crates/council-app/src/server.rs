@@ -26,7 +26,7 @@
 //! `View`:
 //! `{"id","running":bool,"revision":n,"sections":[{"id","title","body","reviewed":bool}],
 //!   "issues":[{"id","by","severity","section":id|null,"text","state":"open|resolved|dismissed"}],
-//!   "messages":[..],"questions":[..],"failures":[..],"budget_exhausted":bool,"error":string|null,
+//!   "messages":[..],"questions":[..],"failures":[..],"reasons":[..],"budget_exhausted":bool,"error":string|null,
 //!   "ready":bool,"approval":"none|clean|with_open_issues","cost_usd":"0.0720"}`
 //! حيث `by` = "owner" أو معرّف العضو، و`cost_usd` بأربع خانات عشرية.
 //!
@@ -73,6 +73,7 @@ pub struct App {
 struct RunInfo {
     running: bool,
     failures: Vec<String>,
+    reasons: Vec<String>,
     questions: Vec<String>,
     budget_exhausted: bool,
     error: Option<String>,
@@ -355,6 +356,7 @@ fn spawn_round(shared: Arc<Shared>, id: String) {
             Ok(report) => RunInfo {
                 running: false,
                 failures: report.failures,
+                reasons: report.reasons,
                 questions: report.questions,
                 budget_exhausted: report.budget_exhausted,
                 error: None,
@@ -362,11 +364,15 @@ fn spawn_round(shared: Arc<Shared>, id: String) {
             Err(_) => RunInfo {
                 running: false,
                 failures: Vec::new(),
+                reasons: Vec::new(),
                 questions: Vec::new(),
                 budget_exhausted: false,
                 error: Some("تعذّر إكمال الجولة.".to_string()),
             },
         };
+        for reason in &info.reasons {
+            eprintln!("{reason}");
+        }
         shared.set_run(&id, info);
     });
 }
@@ -490,6 +496,7 @@ fn build_view(
         "messages": messages,
         "questions": questions,
         "failures": run.failures,
+        "reasons": run.reasons,
         "budget_exhausted": run.budget_exhausted,
         "error": run.error,
         "ready": session.readiness().is_ready(),

@@ -91,3 +91,4 @@ ul { padding-right: 1.2rem; margin: 0.3rem 0; }
 .actions { margin-top: 1rem; }
 
 [hidden] { display: none !important; }
+#failures-text { white-space: pre-wrap; overflow-wrap: anywhere; }

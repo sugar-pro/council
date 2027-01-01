@@ -61,6 +61,8 @@ pub struct RoundReport {
     pub questions: Vec<String>,
     /// معرّفات الأعضاء الذين فشلوا (مزوّد أو JSON).
     pub failures: Vec<String>,
+    /// سبب كل فشل بالترتيب نفسه: "member: reason". المفتاح محذوف منه في المزوّد.
+    pub reasons: Vec<String>,
     pub budget_exhausted: bool,
     pub readiness: Readiness,
     pub disputes: Vec<IssueId>,
@@ -164,6 +166,7 @@ impl Engine {
             owner_block.push_str(&format!("Owner's latest follow-up:\n{latest}\n"));
         }
         let mut failures: Vec<String> = Vec::new();
+        let mut reasons: Vec<String> = Vec::new();
         let mut questions: Vec<String> = Vec::new();
         let mut budget_exhausted = false;
         let mut provider_failed = false;
@@ -179,11 +182,15 @@ impl Engine {
                 .await?
             {
                 StepEnd::Budget => budget_exhausted = true,
-                StepEnd::ProviderFailed => {
+                StepEnd::ProviderFailed(why) => {
                     failures.push(self.advisor.id.clone());
+                    reasons.push(format!("{}: {why}", self.advisor.id));
                     provider_failed = true;
                 }
-                StepEnd::InvalidFailed => failures.push(self.advisor.id.clone()),
+                StepEnd::InvalidFailed(why) => {
+                    failures.push(self.advisor.id.clone());
+                    reasons.push(format!("{}: {why}", self.advisor.id));
+                }
                 StepEnd::Answered(text) => {
                     if let Ok(reply) = parse_advice(&text, &session) {
                         questions = reply.questions;
@@ -214,11 +221,15 @@ impl Engine {
                 .await?
             {
                 StepEnd::Budget => budget_exhausted = true,
-                StepEnd::ProviderFailed => {
+                StepEnd::ProviderFailed(why) => {
                     failures.push(self.critic.id.clone());
+                    reasons.push(format!("{}: {why}", self.critic.id));
                     provider_failed = true;
                 }
-                StepEnd::InvalidFailed => failures.push(self.critic.id.clone()),
+                StepEnd::InvalidFailed(why) => {
+                    failures.push(self.critic.id.clone());
+                    reasons.push(format!("{}: {why}", self.critic.id));
+                }
                 StepEnd::Answered(text) => {
                     if let Ok(issues) = parse_critique(&text, &session) {
                         let by = Actor::Member(MemberId(self.critic.id.clone()));
@@ -267,11 +278,15 @@ impl Engine {
                     .await?
                 {
                     StepEnd::Budget => budget_exhausted = true,
-                    StepEnd::ProviderFailed => {
+                    StepEnd::ProviderFailed(why) => {
                         failures.push(self.advisor.id.clone());
+                        reasons.push(format!("{}: {why}", self.advisor.id));
                         provider_failed = true;
                     }
-                    StepEnd::InvalidFailed => failures.push(self.advisor.id.clone()),
+                    StepEnd::InvalidFailed(why) => {
+                        failures.push(self.advisor.id.clone());
+                        reasons.push(format!("{}: {why}", self.advisor.id));
+                    }
                     StepEnd::Answered(text) => {
                         if let Ok(reply) = parse_advice(&text, &session) {
                             if questions.is_empty() {
@@ -312,8 +327,9 @@ impl Engine {
                         .await?
                     {
                         StepEnd::Budget => budget_exhausted = true,
-                        StepEnd::ProviderFailed | StepEnd::InvalidFailed => {
-                            failures.push(ruler.id.clone())
+                        StepEnd::ProviderFailed(why) | StepEnd::InvalidFailed(why) => {
+                            failures.push(ruler.id.clone());
+                            reasons.push(format!("{}: {why}", ruler.id));
                         }
                         StepEnd::Answered(text) => {
                             if let Ok(reply) = parse_ruling(&text) {
@@ -333,6 +349,7 @@ impl Engine {
             round,
             questions,
             failures,
+            reasons,
             budget_exhausted,
             readiness: session.readiness(),
             disputes: session.disputes(),
@@ -354,7 +371,7 @@ impl Engine {
     {
         match self.pay(store, session_id, member, step, req).await? {
             Pay::Budget => Ok(StepEnd::Budget),
-            Pay::Failed => Ok(StepEnd::ProviderFailed),
+            Pay::Failed(why) => Ok(StepEnd::ProviderFailed(why)),
             Pay::Recorded(text) => {
                 if valid(&text).is_ok() {
                     return Ok(StepEnd::Answered(text));
@@ -365,12 +382,15 @@ impl Engine {
                     .await?
                 {
                     Pay::Budget => Ok(StepEnd::Budget),
-                    Pay::Failed => Ok(StepEnd::ProviderFailed),
+                    Pay::Failed(why) => Ok(StepEnd::ProviderFailed(why)),
                     Pay::Recorded(text) => {
                         if valid(&text).is_ok() {
                             Ok(StepEnd::Answered(text))
                         } else {
-                            Ok(StepEnd::InvalidFailed)
+                            Ok(StepEnd::InvalidFailed(format!(
+                                "الرد ليس بالصيغة المطلوبة (مرتين). أوله: {}",
+                                text.chars().take(200).collect::<String>()
+                            )))
                         }
                     }
                 }
@@ -412,7 +432,7 @@ impl Engine {
                 store.record_call(session_id, step, &record)?;
                 Ok(Pay::Recorded(response.text))
             }
-            Err(_) => Ok(Pay::Failed),
+            Err(error) => Ok(Pay::Failed(error.to_string())),
         }
     }
 }
@@ -420,15 +440,15 @@ impl Engine {
 enum StepEnd {
     Answered(String),
     /// تعذّر المزوّد ولا رد محفوظ للخطوة: الجولة تُكمل لاحقًا بترتيبها (R27).
-    ProviderFailed,
+    ProviderFailed(String),
     /// JSON فاسد مرتين: نهائي لهذه الجولة، والحَكَم يتابع.
-    InvalidFailed,
+    InvalidFailed(String),
     Budget,
 }
 
 enum Pay {
     Recorded(String),
-    Failed,
+    Failed(String),
     Budget,
 }
 
@@ -451,6 +471,7 @@ fn finished_report(
         round,
         questions,
         failures: Vec::new(),
+        reasons: Vec::new(),
         budget_exhausted: false,
         readiness: session.readiness(),
         disputes: session.disputes(),
