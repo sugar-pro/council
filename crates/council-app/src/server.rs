@@ -3,7 +3,7 @@
 //! الأمان: الاستماع على loopback فقط؛ `Host` يجب أن يكون `127.0.0.1:<port>` أو `localhost:<port>` وإلا 403؛
 //! كل `/api/*` يتطلب `Authorization: Bearer <token>` وإلا 401؛ لا CORS؛ الجسم ≤ 64 KiB (413)؛
 //! والصفحة تُقدَّم مع `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'`.
-//! الرمز يصل الصفحة في جزء العنوان `#token=…` ولا يُكتب في أي ملف.
+//! الرمز يصل الصفحة في جزء العنوان `#token=…`، ويبقى في `sessionStorage` للتبويب، ولا يكتبه البرنامج في ملف.
 //!
 //! الملفات (من `web/` مضمَّنة بـ`include_str!`): `GET /` و`GET /app.js` و`GET /style.css`.
 //! الصفحة `lang="ar" dir="rtl"`، دون سكربت مضمَّن، ولا تبني HTML من نص (لا `innerHTML`).

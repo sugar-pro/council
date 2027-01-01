@@ -1,4 +1,4 @@
-//! واجهة سطر الأوامر: `council serve [--config council.toml] [--db council.db] [--port 7878]`.
+//! واجهة سطر الأوامر: `council serve [--config council.toml] [--db council.db] [--port 7878] [--open]`.
 
 use council_app::server::{self, App};
 use council_app::{parse_config, Engine};
@@ -12,12 +12,13 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 
 const USAGE: &str =
-    "الاستعمال: council serve [--config council.toml] [--db council.db] [--port 7878]";
+    "الاستعمال: council serve [--config council.toml] [--db council.db] [--port 7878] [--open]";
 
 struct Args {
     config: PathBuf,
     db: PathBuf,
     port: u16,
+    open: bool,
 }
 
 fn parse_args() -> Result<Args, ()> {
@@ -30,6 +31,7 @@ fn parse_args() -> Result<Args, ()> {
         config: PathBuf::from("council.toml"),
         db: PathBuf::from("council.db"),
         port: 7878,
+        open: false,
     };
     let mut i = 1;
     while i < argv.len() {
@@ -66,6 +68,7 @@ fn parse_args() -> Result<Args, ()> {
                     eprintln!("{USAGE}");
                 })?;
             }
+            "--open" => args.open = true,
             _ => {
                 eprintln!("{USAGE}");
                 return Err(());
@@ -74,6 +77,20 @@ fn parse_args() -> Result<Args, ()> {
         i += 1;
     }
     Ok(args)
+}
+
+/// يفتح المتصفح الافتراضي؛ إن تعذر يبقى الرابط المطبوع.
+fn open_browser(url: &str) {
+    let mut command = if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let _ = command.arg(url).spawn();
 }
 
 #[tokio::main]
@@ -150,6 +167,9 @@ async fn main() -> ExitCode {
         .unwrap_or(args.port);
     println!("http://127.0.0.1:{port}/#token={token}");
     let _ = std::io::stdout().flush();
+    if args.open {
+        open_browser(&format!("http://127.0.0.1:{port}/#token={token}"));
+    }
 
     let app = App {
         db: args.db,

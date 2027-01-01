@@ -1,16 +1,22 @@
 "use strict";
 
-// رمز الجلسة يصل في جزء العنوان #token=… ويبقى في ذاكرة الصفحة فقط.
+// رمز الجلسة يصل في جزء العنوان #token=… ويبقى لهذا التبويب وحده حتى لا يضيع عند التحديث.
 const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-const token = hashParams.get("token") || "";
-if (token) {
+const fromLink = hashParams.get("token") || "";
+if (fromLink) {
+  window.sessionStorage.setItem("token", fromLink);
   window.history.replaceState(null, "", window.location.pathname);
 }
+const token = fromLink || window.sessionStorage.getItem("token") || "";
 
 const byId = (id) => document.getElementById(id);
 let currentId = null;
 let currentView = null;
 let pollTimer = null;
+// لا نعيد رسم الصفحة إلا إن تغير شيء، حتى لا يضيع تحديد النص أو اختيار القسم.
+let renderedView = "";
+const chosenSection = new Map();
+let sectionTitles = new Map();
 
 function setStatus(text) {
   byId("status").textContent = text || "";
@@ -98,6 +104,7 @@ function showError(error) {
 
 async function openSession(id) {
   currentId = id;
+  renderedView = "";
   byId("session-view").hidden = false;
   await refreshView();
   if (pollTimer) window.clearInterval(pollTimer);
@@ -110,14 +117,25 @@ async function refreshView() {
   if (!currentId) return;
   const view = await apiJson(sessionPath(""));
   currentView = view;
+  const signature = JSON.stringify(view);
+  if (signature === renderedView) return;
+  renderedView = signature;
   render(view);
+}
+
+function memberLabel(id) {
+  if (id === "owner") return "أنت";
+  if (id === "critic") return "الناقد";
+  if (id === "advisor") return "المستشار";
+  if (id === "ruler") return "الحَكَم";
+  return id;
 }
 
 function renderIssue(issue, view) {
   const card = makeEl("div", "issue-card");
   card.dataset.state = issue.state;
-  const byText = issue.by === "owner" ? "أنت" : issue.by;
-  const where = issue.section ? "قسم: " + issue.section : "الوثيقة كلها";
+  const byText = memberLabel(issue.by);
+  const where = issue.section ? "قسم: " + (sectionTitles.get(issue.section) || issue.section) : "الوثيقة كلها";
   const meta = severityLabel(issue.severity) + " · " + byText + " · " + stateLabel(issue.state) + " · " + where;
   card.appendChild(makeEl("p", "issue-meta", meta));
   card.appendChild(makeEl("p", null, issue.text));
@@ -130,6 +148,9 @@ function renderIssue(issue, view) {
         option.value = section.id;
         sectionSelect.appendChild(option);
       }
+      const key = currentId + "#" + issue.id;
+      if (chosenSection.has(key)) sectionSelect.value = chosenSection.get(key);
+      sectionSelect.addEventListener("change", () => chosenSection.set(key, sectionSelect.value));
       card.appendChild(sectionSelect);
     }
     const resolveBtn = makeEl("button", null, "عولج");
@@ -174,6 +195,7 @@ function renderIssue(issue, view) {
 }
 
 function render(view) {
+  sectionTitles = new Map((view.sections || []).map((s) => [s.id, s.title]));
   const title = Array.isArray(view.messages) && view.messages.length > 0 ? view.messages[0] : view.id;
   byId("session-title").textContent = title;
   byId("running-banner").hidden = !view.running;
@@ -226,10 +248,16 @@ function render(view) {
 
   const failuresBox = byId("failures-box");
   const failures = Array.isArray(view.failures) ? view.failures : [];
-  failuresBox.hidden = failures.length === 0 || !!view.running;
+  // الإكمال متاح ما دامت الوثيقة غير جاهزة: الجولة المكتملة لا تكلف شيئًا، والمقطوعة تُستأنف حتى بعد إعادة التشغيل.
+  failuresBox.hidden = !!view.running || (failures.length === 0 && !view.budget_exhausted && view.ready);
+  let note = "الوثيقة غير جاهزة. إن كانت الجولة قد انقطعت فأكملها، ولا يتكرر دفع ثمن ما سبق.";
   if (failures.length > 0) {
-    byId("failures-text").textContent = "تعذّر إكمال الجولة. من فشل: " + failures.join("، ");
+    note = "تعذّر إكمال الجولة. من فشل: " + failures.map(memberLabel).join("، ");
   }
+  if (view.budget_exhausted) {
+    note = "بلغت الجلسة سقف الكلفة (max_cost_usd في council.toml)، فتوقف المجلس.";
+  }
+  byId("failures-text").textContent = note;
 
   const approveBtn = byId("approve-btn");
   approveBtn.disabled = !!view.running || view.approval !== "none";
@@ -264,7 +292,11 @@ byId("say-btn").addEventListener("click", async () => {
       setStatus("اكتب تعقيبك أولًا.");
       return;
     }
-    await api(sessionPath("/say"), { method: "POST", body: { text: text } });
+    const response = await api(sessionPath("/say"), { method: "POST", body: { text: text } });
+    if (!response.ok) {
+      setStatus(response.status === 413 ? "النص طويل جدًا ولم يُرسل. اختصره." : "لم يُرسل تعقيبك (الحالة " + response.status + "). بقي في الصندوق.");
+      return;
+    }
     byId("say-text").value = "";
     setStatus("");
     await refreshView();
@@ -275,8 +307,8 @@ byId("say-btn").addEventListener("click", async () => {
 
 byId("continue-btn").addEventListener("click", async () => {
   try {
-    await api(sessionPath("/continue"), { method: "POST", body: {} });
-    setStatus("");
+    const response = await api(sessionPath("/continue"), { method: "POST", body: {} });
+    setStatus(response.ok ? "" : "تعذّر الإكمال (الحالة " + response.status + ").");
     await refreshView();
   } catch (error) {
     showError(error);
@@ -291,7 +323,7 @@ byId("approve-btn").addEventListener("click", async () => {
       body: { revision: currentView.revision },
     });
     if (response.status === 409) {
-      setStatus("تغيّرت الوثيقة منذ رؤيتك لها. حدّث الصفحة ثم حاول مجددًا.");
+      setStatus("تغيّرت الوثيقة منذ رؤيتك لها. راجعها ثم اعتمد من جديد.");
     } else if (!response.ok) {
       setStatus("تعذّر الاعتماد (الحالة " + response.status + ").");
     } else {
