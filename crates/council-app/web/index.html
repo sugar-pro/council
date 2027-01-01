@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>المجلس</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+<h1>المجلس</h1>
+<p id="token-warning" class="warn" hidden>هذا الرابط ناقص. افتح الرابط الكامل الذي طبعه البرنامج عند التشغيل.</p>
+</header>
+<main>
+<section class="card">
+<h2>جلسة جديدة</h2>
+<label for="template">القالب</label>
+<select id="template">
+<option value="consult">استشارة</option>
+<option value="spec">مواصفة</option>
+<option value="plan">خطة</option>
+<option value="review">مراجعة</option>
+<option value="free">نقاش حر</option>
+</select>
+<label for="question">سؤالك</label>
+<textarea id="question" rows="4" placeholder="اكتب سؤالك هنا…"></textarea>
+<button id="start-btn" type="button">ابدأ الجولة</button>
+<p class="hint">في قالب «مراجعة»: الصق النص المراد مراجعته في نص السؤال.</p>
+</section>
+
+<section class="card">
+<h2>جلساتي</h2>
+<ul id="sessions"></ul>
+</section>
+
+<p id="status" role="status" class="status"></p>
+
+<section id="session-view" class="card" hidden>
+<div id="running-banner" class="running" hidden>المجلس يعمل…</div>
+<h2 id="session-title"></h2>
+<p id="meta" class="muted"></p>
+
+<div id="questions-box" hidden>
+<h3>أسئلة المجلس لك</h3>
+<ul id="questions"></ul>
+</div>
+
+<div id="messages-box" hidden>
+<h3>رسائلك</h3>
+<ul id="messages"></ul>
+</div>
+
+<h3>الوثيقة</h3>
+<div id="sections"></div>
+
+<h3>الاعتراضات</h3>
+<div id="issues"></div>
+
+<div id="failures-box" class="warn" hidden>
+<p id="failures-text"></p>
+<button id="continue-btn" type="button">أكمل الجولة</button>
+</div>
+
+<div class="actions">
+<button id="approve-btn" type="button">اعتمد</button>
+<button id="download-btn" type="button">تنزيل</button>
+</div>
+
+<h3>تعقيبك</h3>
+<textarea id="say-text" rows="3" placeholder="اكتب تعقيبًا…"></textarea>
+<button id="say-btn" type="button">أرسل</button>
+</section>
+</main>
+<script src="/app.js" defer></script>
+</body>
+</html>

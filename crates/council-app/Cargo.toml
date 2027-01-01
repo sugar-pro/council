@@ -9,11 +9,14 @@ council-llm = { path = "../council-llm" }
 council-core = { path = "../council-core" }
 council-store = { path = "../council-store" }
 serde_json.workspace = true
+axum = "0.8"
+getrandom = "0.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
 serde.workspace = true
 thiserror.workspace = true
 toml = "0.8"
 
 [dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 async-trait.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
