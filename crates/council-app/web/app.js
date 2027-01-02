@@ -131,6 +131,24 @@ function memberLabel(id) {
   return id;
 }
 
+// تنسيق بسيط لما تكتبه النماذج: **غامق** وعناوين #. يُبنى بعناصر ونصوص فقط، لا HTML من النص.
+function fillFormatted(element, text) {
+  element.textContent = "";
+  const lines = String(text).split("\n");
+  lines.forEach((line, index) => {
+    const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
+    const parts = (heading ? heading[1] : line).split("**");
+    const balanced = parts.length % 2 === 1;
+    parts.forEach((part, i) => {
+      const bold = heading || (balanced && i % 2 === 1);
+      const node = bold ? document.createElement("strong") : document.createTextNode("");
+      node.textContent = balanced || i === 0 ? part : "**" + part;
+      element.appendChild(node);
+    });
+    if (index < lines.length - 1) element.appendChild(document.createTextNode("\n"));
+  });
+}
+
 function renderIssue(issue, view) {
   const card = makeEl("div", "issue-card");
   card.dataset.state = issue.state;
@@ -232,7 +250,9 @@ function render(view) {
     if (section.reviewed) {
       card.appendChild(makeEl("span", "badge", "روجع"));
     }
-    card.appendChild(makeEl("p", null, section.body ? section.body : "لم يُكتب بعد."));
+    const body = makeEl("p", null, "");
+    fillFormatted(body, section.body ? section.body : "لم يُكتب بعد.");
+    card.appendChild(body);
     sectionsBox.appendChild(card);
   }
 
@@ -256,6 +276,10 @@ function render(view) {
   }
   if (view.budget_exhausted) {
     note = "بلغت الجلسة سقف الكلفة (max_cost_usd في council.toml)، فتوقف المجلس.";
+  }
+  const reasons = Array.isArray(view.reasons) ? view.reasons : [];
+  if (reasons.length > 0) {
+    note += "\nالسبب:\n" + reasons.join("\n");
   }
   byId("failures-text").textContent = note;
 
